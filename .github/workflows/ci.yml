@@ -1,10 +1,19 @@
-name: Basic CI
+name: Java CI
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
 jobs:
-  verify:
+  test:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: echo "Repository verified successfully"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: make test

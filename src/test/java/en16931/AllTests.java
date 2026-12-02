@@ -35,6 +35,7 @@ public final class AllTests {
         check(allow.payable() == 9_000 + 1_710 - 500, "prepaid");
     }
 
+    @SuppressWarnings("deprecation")
     static void rounding() {
         Invoice.Line cents = line("1", "Nail", 3, 1, 10, "S", 1900);
         check(cents.net() == 30, "three dimes");

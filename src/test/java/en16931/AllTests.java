@@ -37,7 +37,7 @@ public final class AllTests {
 
     static void rounding() {
         Invoice.Line cents = line("1", "Nail", 3, 1, 10, "S", 1900);
-        check(cents.net(2) == 30, "three dimes");
+        check(cents.net() == 30, "three dimes");
         Invoice.Built b = Invoice.build(draft(List.of(cents), 0, null, 0, 0));
         check(b.taxTotal() == 6, "0.30 at 19 percent is 0.06");
 

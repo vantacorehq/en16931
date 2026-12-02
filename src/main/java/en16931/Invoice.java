@@ -486,7 +486,7 @@ public final class Invoice {
         return (hundredths / 100) + "." + String.format("%02d", hundredths % 100);
     }
 
-    private static int percent(String text) {
+    static int percent(String text) {
         if (text == null || !text.matches("(0|[1-9][0-9]*)\\.[0-9]{2}")) {
             throw new EnException("BAD_TAX", "percent");
         }

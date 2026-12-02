@@ -2,38 +2,32 @@
 
 # en16931
 
-Invoice totals in Java, using the EN 16931 equations. Totals are recomputed from the draft when XML is written and again when it is parsed. Mismatched line, tax, or payable amounts are rejected; the XML is not digitally signed, so descriptive edits can still parse if the arithmetic remains valid.
+Small Java 17 library for exact invoice arithmetic and a deliberately narrow UBL 2.1 serialization/parsing subset. No runtime dependencies; nothing is sent to a tax authority.
 
-JDK 17. No dependencies. Nothing is sent to a tax authority.
+**Scope warning:** this is not a legal-compliance engine, a UBL schema validator, an XRechnung/ZUGFeRD/Peppol implementation, or a digital-signature system. Its customization identifier is private (`urn:vantacorehq:invoice-totals:1`) and must not be presented as a cleared EN 16931 CIUS document.
 
-This is a deliberately limited UBL-shaped arithmetic subset, not a complete EN 16931 validator or national CIUS implementation. It does not submit invoices, validate against the full UBL schema, or replace XRechnung, ZUGFeRD, or Peppol tooling. Verify national requirements separately.
+Arithmetic inconsistencies, unsupported tax schemes, unsupported units, and malformed totals are rejected. Descriptive fields are not authenticated: editing a supplier name or invoice reference can still produce a parseable document.
 
-## Rules that are checked
+## Rules and supported subset
 
-- BR-CO-10: the line extension is the sum of the line nets.
-- BR-CO-13: the total without VAT is the line extension minus a document allowance. Document charges are rejected.
-- BR-CO-15: the total with VAT is that net plus the VAT.
-- BR-CO-16: the payable is the total with VAT minus the prepaid amount. Rounding is zero.
-- VAT for a category is the category base times the rate, rounded half up. Three lines of €0.03 at 19% are taxed as €0.09, which is €0.02, not three times €0.01.
-
-Categories are `S`, `Z`, and `E`. `Z` and `E` are treated as 0% for these calculations. This subset does not model all category-specific exemption reason requirements. Quantity is a decimal of at most four places. The unit code written is `C62`.
+- BR-CO-10: line extension is the sum of line net amounts.
+- BR-CO-13: tax-exclusive total is line extension minus one document allowance. Document charges are rejected.
+- BR-CO-15: tax-inclusive total is tax-exclusive total plus VAT.
+- BR-CO-16: payable amount is tax-inclusive total minus prepaid amount.
+- VAT is grouped by category and rate; each group is rounded half up once.
+- Supported VAT categories: `S`, `Z`, `E`. `Z` and `E` require a zero rate.
+- Quantities and base quantities support exact decimals of up to four places; unit code is `C62`.
+- Supported currency codes: `EUR`, `USD`, `GBP`, `CHF`, `UAH`, `PLN`, `SEK`, `NOK`, `DKK`, `CZK`, `RON`, `JPY`, and `BGN` for historical data.
+- Currency minor-unit precision is fixed by the library's currency table; unsupported codes are rejected.
 
 ## Run
-
-Linux / macOS / Git Bash:
 
 ```bash
 make test
 ```
 
-Windows PowerShell:
-
-```powershell
-.\\test.ps1
-```
-
-Both compile with JDK 17 and run the deterministic test harness. The current suite reports its check count at runtime.
+`make test` compiles with Java 17, all compiler warnings treated as errors, and runs the regression suite.
 
 ## License
 
-MIT.
+MIT

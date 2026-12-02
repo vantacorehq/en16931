@@ -291,7 +291,7 @@ public final class Invoice {
         for (int i = 0; i < lines.size(); i++) {
             Element line = children(root, CAC, "InvoiceLine").get(i);
             long stated = readMoney(need(line, CBC, "LineExtensionAmount"), currency);
-            if (stated != lines.get(i).net(scale)) {
+            if (stated != lines.get(i).net()) {
                 throw new EnException("BAD_SUM", "line " + lines.get(i).id);
             }
         }
@@ -329,11 +329,15 @@ public final class Invoice {
 
     private static Line readLine(Element line, String currency) {
         String id = leaf(need(line, CBC, "ID"));
-        String qty = leaf(need(line, CBC, "InvoicedQuantity"));
-        long[] q = rational(qty);
+        Element quantity = need(line, CBC, "InvoicedQuantity");
+        if (!"C62".equals(quantity.getAttribute("unitCode"))) {
+            throw new EnException("BAD_XML", "unsupported quantity unit");
+        }
+        long[] q = rational(leaf(quantity));
         Element item = need(line, CAC, "Item");
         String name = leaf(need(item, CBC, "Name"));
         Element cat = need(item, CAC, "ClassifiedTaxCategory");
+        requireVatScheme(cat);
         String category = leaf(need(cat, CBC, "ID"));
         int rate = percent(leaf(need(cat, CBC, "Percent")));
         Element price = need(line, CAC, "Price");
@@ -342,6 +346,9 @@ public final class Invoice {
         long baseDen = 1;
         Element base = child(price, CBC, "BaseQuantity");
         if (base != null) {
+            if (!"C62".equals(base.getAttribute("unitCode"))) {
+                throw new EnException("BAD_XML", "unsupported base unit");
+            }
             long[] b = rational(leaf(base));
             baseNum = b[0];
             baseDen = b[1];
@@ -349,6 +356,22 @@ public final class Invoice {
         return new Line(id, name, q[0], q[1], priceMinor, baseNum, baseDen, category, rate);
     }
 
+    private static Tax readTaxSubtotal(Element subtotal, String currency) {
+        long taxable = readMoney(need(subtotal, CBC, "TaxableAmount"), currency);
+        long tax = readMoney(need(subtotal, CBC, "TaxAmount"), currency);
+        Element category = need(subtotal, CAC, "TaxCategory");
+        requireVatScheme(category);
+        String id = leaf(need(category, CBC, "ID"));
+        int rate = percent(leaf(need(category, CBC, "Percent")));
+        return new Tax(id, rate, taxable, tax);
+    }
+
+    private static void requireVatScheme(Element category) {
+        Element scheme = need(category, CAC, "TaxScheme");
+        if (!"VAT".equals(leaf(need(scheme, CBC, "ID")))) {
+            throw new EnException("BAD_XML", "unsupported tax scheme");
+        }
+    }
     private static Party readParty(Element wrap) {
         Element party = need(wrap, CAC, "Party");
         String name = leaf(need(need(party, CAC, "PartyName"), CBC, "Name"));
@@ -361,7 +384,7 @@ public final class Invoice {
         cbc(doc, e, "ID", line.id);
         Element qty = cbc(doc, e, "InvoicedQuantity", decimal(line.qtyNum, line.qtyDen));
         qty.setAttribute("unitCode", "C62");
-        amount(doc, e, "LineExtensionAmount", currency, line.net(scale), scale);
+        amount(doc, e, "LineExtensionAmount", currency, line.net(), scale);
         Element item = cac(doc, "Item");
         e.appendChild(item);
         cbc(doc, item, "Name", line.name);

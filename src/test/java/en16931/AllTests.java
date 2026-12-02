@@ -72,6 +72,15 @@ public final class AllTests {
         check(Invoice.formatMinor(back.payable(), 2).equals("27.85"), "15.00 at 19 percent plus 10.00 at zero");
         String tampered = xml.replace(">" + Invoice.formatMinor(built.payable(), 2) + "<", ">1.00<");
         fails("BAD_SUM", () -> Invoice.parse(tampered));
+        String wrongTaxCategory = xml.replaceFirst("(<cac:TaxSubtotal>.*?<cac:TaxCategory><cbc:ID>)S", "$1Z");
+        fails("BAD_SUM", () -> Invoice.parse(wrongTaxCategory));
+        String wrongScheme = xml.replaceFirst("VAT", "GST");
+        fails("BAD_XML", () -> Invoice.parse(wrongScheme));
+        String wrongUnit = xml.replaceFirst("C62", "EA");
+        fails("BAD_XML", () -> Invoice.parse(wrongUnit));
+        Invoice.Built forged = new Invoice.Built(built.draft(), built.lineExtension(), built.taxExclusive(),
+                built.taxTotal() + 1, built.taxInclusive(), built.payable(), built.taxes());
+        fails("BAD_SUM", () -> Invoice.xml(forged));
         fails("BAD_XML", () -> Invoice.parse("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><x>&e;</x>"));
     }
 
@@ -88,6 +97,14 @@ public final class AllTests {
         fails("BAD_MONEY", () -> Invoice.parse(Invoice.xml(Invoice.build(draft(List.of(line("1", "A", 1, 1, 100, "S", 1900)),
                 0, null, 0, 0))).replace("DocumentCurrencyCode>EUR<", "DocumentCurrencyCode>USD<")));
         fails("BAD_SUM", () -> Invoice.build(draft(List.of(line("1", "A", 1, 1, 100, "Z", 0)), 0, null, 0, 500)));
+        fails("BAD_MONEY", () -> Invoice.parseMinor("999999999999999999999999.00", 2));
+        fails("BAD_TAX", () -> Invoice.percent("999999999999999999.00"));
+        fails("BAD_MONEY", () -> new Invoice.Line("1", "Huge", Long.MAX_VALUE, 1, Long.MAX_VALUE, 1, 1, "S", 1900).net());
+        fails("BAD_MONEY", () -> Invoice.build(draft(List.of(
+                line("1", "Huge", 1, 1, Long.MAX_VALUE, "Z", 0),
+                line("2", "Huge", 1, 1, Long.MAX_VALUE, "Z", 0)), 0, null, 0, 0)));
+        fails("BAD_MONEY", () -> new Invoice.Draft("I", "2026-11-19", null, party("A"), party("B"),
+                List.of(line("1", "A", 1, 1, 100, "S", 1900)), 0, null, 0, 0));
     }
 
     static Invoice.Draft draft(List<Invoice.Line> lines, long allowance, String cat, int rate, long prepaid) {

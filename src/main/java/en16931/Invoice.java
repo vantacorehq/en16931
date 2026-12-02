@@ -99,7 +99,12 @@ public final class Invoice {
                 throw new EnException("BAD_MONEY", "currency");
             }
             if (supplier == null || customer == null || lines == null || lines.isEmpty() || lines.size() > 1000) {
-                throw new EnException("BAD_LINE", "lines");
+                throw new EnException("BAD_LINE", "lines or parties");
+            }
+            for (Line line : lines) {
+                if (line == null) {
+                    throw new EnException("BAD_LINE", "null line");
+                }
             }
             if (allowanceMinor < 0 || prepaidMinor < 0) {
                 throw new EnException("BAD_MONEY", "negative");
@@ -125,6 +130,11 @@ public final class Invoice {
         public Built {
             if (draft == null || taxes == null) {
                 throw new EnException("BAD_SUM", "missing built data");
+            }
+            for (Tax tax : taxes) {
+                if (tax == null) {
+                    throw new EnException("BAD_SUM", "null tax subtotal");
+                }
             }
             taxes = List.copyOf(taxes);
         }

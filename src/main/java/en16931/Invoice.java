@@ -6,9 +6,11 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.OutputKeys;
@@ -75,8 +77,14 @@ public final class Invoice {
             }
         }
 
-        public long net(int ignored) {
+        public long net() {
             return mulDiv(qtyNum, priceMinor, baseDen, qtyDen, baseNum);
+        }
+
+        /** @deprecated Currency scale is already represented by priceMinor. */
+        @Deprecated
+        public long net(int ignored) {
+            return net();
         }
     }
 
@@ -87,7 +95,7 @@ public final class Invoice {
         public Draft {
             id = token(id, 35, "BAD_ID");
             issueDate = date(issueDate);
-            if (!SCALE.containsKey(currency)) {
+            if (currency == null || !SCALE.containsKey(currency)) {
                 throw new EnException("BAD_MONEY", "currency");
             }
             if (supplier == null || customer == null || lines == null || lines.isEmpty() || lines.size() > 1000) {
@@ -113,19 +121,28 @@ public final class Invoice {
     }
 
     public record Built(Draft draft, long lineExtension, long taxExclusive, long taxTotal, long taxInclusive, long payable,
-                         List<Tax> taxes) {}
+                         List<Tax> taxes) {
+        public Built {
+            if (draft == null || taxes == null) {
+                throw new EnException("BAD_SUM", "missing built data");
+            }
+            taxes = List.copyOf(taxes);
+        }
+    }
 
     public static Built build(Draft draft) {
-        int scale = SCALE.get(draft.currency);
+        if (draft == null) {
+            throw new EnException("BAD_LINE", "missing draft");
+        }
+        try {
         long lineExtension = 0;
         Map<String, long[]> groups = new LinkedHashMap<>();
-        List<String> ids = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
         for (Line line : draft.lines) {
-            if (ids.contains(line.id)) {
+            if (!ids.add(line.id)) {
                 throw new EnException("BAD_LINE", "duplicate id");
             }
-            ids.add(line.id);
-            long net = line.net(scale);
+            long net = line.net();
             lineExtension = Math.addExact(lineExtension, net);
             String key = line.category + ":" + line.rateHundredths;
             long[] g = groups.computeIfAbsent(key, k -> new long[] {0, line.rateHundredths, line.category.charAt(0)});
@@ -155,10 +172,20 @@ public final class Invoice {
             throw new EnException("BAD_SUM", "prepaid above the total");
         }
         long payable = taxInclusive - draft.prepaidMinor;
-        return new Built(draft, lineExtension, taxExclusive, taxTotal, taxInclusive, payable, List.copyOf(taxes));
+        return new Built(draft, lineExtension, taxExclusive, taxTotal, taxInclusive, payable, taxes);
+        } catch (ArithmeticException e) {
+            throw new EnException("BAD_MONEY", "arithmetic overflow");
+        }
     }
 
     public static String xml(Built built) {
+        if (built == null) {
+            throw new EnException("BAD_SUM", "missing built invoice");
+        }
+        Built canonical = build(built.draft);
+        if (!canonical.equals(built)) {
+            throw new EnException("BAD_SUM", "built totals do not match draft");
+        }
         Draft d = built.draft;
         int scale = SCALE.get(d.currency);
         try {
@@ -229,6 +256,9 @@ public final class Invoice {
             throw new EnException("BAD_XML", "type");
         }
         String currency = leaf(need(root, CBC, "DocumentCurrencyCode"));
+        if (!SCALE.containsKey(currency)) {
+            throw new EnException("BAD_MONEY", "unsupported currency");
+        }
         Party supplier = readParty(need(root, CAC, "AccountingSupplierParty"));
         Party customer = readParty(need(root, CAC, "AccountingCustomerParty"));
         String allowanceCat = null;
@@ -241,6 +271,7 @@ public final class Invoice {
             }
             allowanceMinor = readMoney(need(allowanceEl, CBC, "Amount"), currency);
             Element cat = need(allowanceEl, CAC, "TaxCategory");
+            requireVatScheme(cat);
             allowanceCat = leaf(need(cat, CBC, "ID"));
             allowanceRate = percent(leaf(need(cat, CBC, "Percent")));
         }
@@ -272,12 +303,20 @@ public final class Invoice {
         if (subs.size() != built.taxes.size()) {
             throw new EnException("BAD_SUM", "tax subtotals");
         }
-        for (int i = 0; i < subs.size(); i++) {
-            Tax tax = built.taxes.get(i);
-            if (readMoney(need(subs.get(i), CBC, "TaxableAmount"), currency) != tax.taxable
-                    || readMoney(need(subs.get(i), CBC, "TaxAmount"), currency) != tax.tax) {
+        Map<String, Tax> expectedTaxes = new LinkedHashMap<>();
+        for (Tax tax : built.taxes) {
+            expectedTaxes.put(tax.category + ":" + tax.rateHundredths, tax);
+        }
+        for (Element sub : subs) {
+            Tax stated = readTaxSubtotal(sub, currency);
+            String key = stated.category + ":" + stated.rateHundredths;
+            Tax expected = expectedTaxes.remove(key);
+            if (expected == null || !expected.equals(stated)) {
                 throw new EnException("BAD_SUM", "tax subtotal");
             }
+        }
+        if (!expectedTaxes.isEmpty()) {
+            throw new EnException("BAD_SUM", "missing tax subtotal");
         }
         if (readMoney(need(legal, CBC, "LineExtensionAmount"), currency) != built.lineExtension
                 || readMoney(need(legal, CBC, "TaxExclusiveAmount"), currency) != built.taxExclusive

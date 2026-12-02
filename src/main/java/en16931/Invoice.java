@@ -445,7 +445,11 @@ public final class Invoice {
                 : "(0|[1-9][0-9]*)\\.[0-9]{" + scale + "}")) {
             throw new EnException("BAD_MONEY", decimal);
         }
-        return Long.parseLong(decimal.replace(".", ""));
+        try {
+            return Long.parseLong(decimal.replace(".", ""));
+        } catch (NumberFormatException e) {
+            throw new EnException("BAD_MONEY", "amount overflow");
+        }
     }
 
     static String formatMinor(long minor, int scale) {
@@ -476,7 +480,12 @@ public final class Invoice {
         if (text == null || !text.matches("(0|[1-9][0-9]*)\\.[0-9]{2}")) {
             throw new EnException("BAD_TAX", "percent");
         }
-        int v = Integer.parseInt(text.replace(".", ""));
+        int v;
+        try {
+            v = Integer.parseInt(text.replace(".", ""));
+        } catch (NumberFormatException e) {
+            throw new EnException("BAD_TAX", "percent overflow");
+        }
         if (v > 10_000) {
             throw new EnException("BAD_TAX", "percent");
         }
@@ -487,16 +496,20 @@ public final class Invoice {
         if (text == null || !text.matches("(0|[1-9][0-9]*)(\\.[0-9]{1,4})?")) {
             throw new EnException("BAD_LINE", "quantity");
         }
-        if (!text.contains(".")) {
-            return new long[] {Long.parseLong(text), 1};
+        try {
+            if (!text.contains(".")) {
+                return new long[] {Long.parseLong(text), 1};
+            }
+            String[] p = text.split("\\.");
+            long num = Long.parseLong(p[0] + p[1]);
+            long den = 1;
+            for (int i = 0; i < p[1].length(); i++) {
+                den *= 10;
+            }
+            return reduce(num, den);
+        } catch (NumberFormatException e) {
+            throw new EnException("BAD_LINE", "quantity overflow");
         }
-        String[] p = text.split("\\.");
-        long num = Long.parseLong(p[0] + p[1]);
-        long den = 1;
-        for (int i = 0; i < p[1].length(); i++) {
-            den *= 10;
-        }
-        return reduce(num, den);
     }
 
     private static String decimal(long num, long den) {
@@ -517,7 +530,7 @@ public final class Invoice {
         if (qr[1].shiftLeft(1).compareTo(den) >= 0) {
             q = q.add(BigInteger.ONE);
         }
-        if (q.bitLength() > 62) {
+        if (q.compareTo(BigInteger.valueOf(Long.MAX_VALUE)) > 0) {
             throw new EnException("BAD_MONEY", "overflow");
         }
         return q.longValue();

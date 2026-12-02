@@ -50,7 +50,7 @@ public final class AllTests {
 
         Invoice.Line half = new Invoice.Line("1", "Hour", 3, 2, 1_000, 1, 1, "S", 1900);
         check(half.qtyNum() == 3 && half.qtyDen() == 2, "reduced");
-        check(half.net(2) == 1_500, "1.5 times 10");
+        check(half.net() == 1_500, "1.5 times 10");
 
         Invoice.Built jpy = Invoice.build(new Invoice.Draft("J1", "2026-11-19", "JPY",
                 party("A"), party("B"), List.of(new Invoice.Line("1", "Ticket", 1, 1, 100, 1, 1, "S", 1000)),

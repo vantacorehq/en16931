@@ -257,6 +257,9 @@ public final class Invoice {
         if (!"Invoice".equals(root.getLocalName()) || !INV.equals(root.getNamespaceURI())) {
             throw new EnException("BAD_XML", "root");
         }
+        noExtras(root, "cbc:CustomizationID", "cbc:ID", "cbc:IssueDate", "cbc:InvoiceTypeCode",
+                "cbc:DocumentCurrencyCode", "cac:AccountingSupplierParty", "cac:AccountingCustomerParty",
+                "cac:AllowanceCharge", "cac:TaxTotal", "cac:LegalMonetaryTotal", "cac:InvoiceLine");
         if (!CUSTOMIZATION.equals(leaf(need(root, CBC, "CustomizationID")))) {
             throw new EnException("BAD_XML", "customization");
         }
@@ -276,11 +279,13 @@ public final class Invoice {
         long allowanceMinor = 0;
         Element allowanceEl = child(root, CAC, "AllowanceCharge");
         if (allowanceEl != null) {
+            noExtras(allowanceEl, "cbc:ChargeIndicator", "cbc:Amount", "cac:TaxCategory");
             if (!"false".equals(leaf(need(allowanceEl, CBC, "ChargeIndicator")))) {
                 throw new EnException("BAD_XML", "charges are not in this subset");
             }
             allowanceMinor = readMoney(need(allowanceEl, CBC, "Amount"), currency);
             Element cat = need(allowanceEl, CAC, "TaxCategory");
+            noExtras(cat, "cbc:ID", "cbc:Percent", "cac:TaxScheme");
             requireVatScheme(cat);
             allowanceCat = leaf(need(cat, CBC, "ID"));
             allowanceRate = percent(leaf(need(cat, CBC, "Percent")));
@@ -291,6 +296,8 @@ public final class Invoice {
         }
         long prepaid = 0;
         Element legal = need(root, CAC, "LegalMonetaryTotal");
+        noExtras(legal, "cbc:LineExtensionAmount", "cbc:TaxExclusiveAmount", "cbc:TaxInclusiveAmount",
+                "cbc:PrepaidAmount", "cbc:PayableAmount");
         Element prepaidEl = child(legal, CBC, "PrepaidAmount");
         if (prepaidEl != null) {
             prepaid = readMoney(prepaidEl, currency);
@@ -306,6 +313,7 @@ public final class Invoice {
             }
         }
         Element taxTotal = need(root, CAC, "TaxTotal");
+        noExtras(taxTotal, "cbc:TaxAmount", "cac:TaxSubtotal");
         if (readMoney(need(taxTotal, CBC, "TaxAmount"), currency) != built.taxTotal) {
             throw new EnException("BAD_SUM", "tax total");
         }
@@ -338,6 +346,7 @@ public final class Invoice {
     }
 
     private static Line readLine(Element line, String currency) {
+        noExtras(line, "cbc:ID", "cbc:InvoicedQuantity", "cbc:LineExtensionAmount", "cac:Item", "cac:Price");
         String id = leaf(need(line, CBC, "ID"));
         Element quantity = need(line, CBC, "InvoicedQuantity");
         if (!"C62".equals(quantity.getAttribute("unitCode"))) {
@@ -345,12 +354,15 @@ public final class Invoice {
         }
         long[] q = rational(leaf(quantity));
         Element item = need(line, CAC, "Item");
+        noExtras(item, "cbc:Name", "cac:ClassifiedTaxCategory");
         String name = leaf(need(item, CBC, "Name"));
         Element cat = need(item, CAC, "ClassifiedTaxCategory");
+        noExtras(cat, "cbc:ID", "cbc:Percent", "cac:TaxScheme");
         requireVatScheme(cat);
         String category = leaf(need(cat, CBC, "ID"));
         int rate = percent(leaf(need(cat, CBC, "Percent")));
         Element price = need(line, CAC, "Price");
+        noExtras(price, "cbc:PriceAmount", "cbc:BaseQuantity");
         long priceMinor = readMoney(need(price, CBC, "PriceAmount"), currency);
         long baseNum = 1;
         long baseDen = 1;
@@ -367,9 +379,11 @@ public final class Invoice {
     }
 
     private static Tax readTaxSubtotal(Element subtotal, String currency) {
+        noExtras(subtotal, "cbc:TaxableAmount", "cbc:TaxAmount", "cac:TaxCategory");
         long taxable = readMoney(need(subtotal, CBC, "TaxableAmount"), currency);
         long tax = readMoney(need(subtotal, CBC, "TaxAmount"), currency);
         Element category = need(subtotal, CAC, "TaxCategory");
+        noExtras(category, "cbc:ID", "cbc:Percent", "cac:TaxScheme");
         requireVatScheme(category);
         String id = leaf(need(category, CBC, "ID"));
         int rate = percent(leaf(need(category, CBC, "Percent")));
@@ -378,15 +392,24 @@ public final class Invoice {
 
     private static void requireVatScheme(Element category) {
         Element scheme = need(category, CAC, "TaxScheme");
+        noExtras(scheme, "cbc:ID");
         if (!"VAT".equals(leaf(need(scheme, CBC, "ID")))) {
             throw new EnException("BAD_XML", "unsupported tax scheme");
         }
     }
     private static Party readParty(Element wrap) {
+        noExtras(wrap, "cac:Party");
         Element party = need(wrap, CAC, "Party");
-        String name = leaf(need(need(party, CAC, "PartyName"), CBC, "Name"));
-        String country = leaf(need(need(need(party, CAC, "PostalAddress"), CAC, "Country"), CBC, "IdentificationCode"));
-        return new Party(name, country);
+        noExtras(party, "cac:PartyName", "cac:PostalAddress");
+        Element partyName = need(party, CAC, "PartyName");
+        noExtras(partyName, "cbc:Name");
+        String name = leaf(need(partyName, CBC, "Name"));
+        Element postal = need(party, CAC, "PostalAddress");
+        noExtras(postal, "cac:Country");
+        Element country = need(postal, CAC, "Country");
+        noExtras(country, "cbc:IdentificationCode");
+        String countryCode = leaf(need(country, CBC, "IdentificationCode"));
+        return new Party(name, countryCode);
     }
 
     private static Element lineEl(Document doc, String currency, int scale, Line line) {
@@ -595,6 +618,26 @@ public final class Invoice {
 
     private static Element cac(Document doc, String name) {
         return doc.createElementNS(CAC, "cac:" + name);
+    }
+
+    private static void noExtras(Element parent, String... allowed) {
+        var kids = parent.getChildNodes();
+        for (int i = 0; i < kids.getLength(); i++) {
+            Node n = kids.item(i);
+            if (n.getNodeType() != Node.ELEMENT_NODE) continue;
+            Element child = (Element) n;
+            String prefix = CBC.equals(child.getNamespaceURI()) ? "cbc:"
+                    : CAC.equals(child.getNamespaceURI()) ? "cac:" : null;
+            if (prefix == null) throw new EnException("BAD_XML", "unexpected " + child.getLocalName());
+            boolean accepted = false;
+            for (String name : allowed) {
+                if (name.equals(prefix + child.getLocalName())) {
+                    accepted = true;
+                    break;
+                }
+            }
+            if (!accepted) throw new EnException("BAD_XML", "unexpected " + child.getLocalName());
+        }
     }
 
     private static Element need(Element parent, String ns, String name) {

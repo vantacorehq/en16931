@@ -83,6 +83,12 @@ public final class AllTests {
                 built.taxTotal() + 1, built.taxInclusive(), built.payable(), built.taxes());
         fails("BAD_SUM", () -> Invoice.xml(forged));
         fails("BAD_XML", () -> Invoice.parse("<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]><x>&e;</x>"));
+        String unexpectedLineField = xml.replace("</cac:InvoiceLine>",
+                "<cbc:Unexpected>ignored?</cbc:Unexpected></cac:InvoiceLine>");
+        fails("BAD_XML", () -> Invoice.parse(unexpectedLineField));
+        String unexpectedPartyField = xml.replace("</cac:Party>",
+                "<cbc:Unexpected>ignored?</cbc:Unexpected></cac:Party>");
+        fails("BAD_XML", () -> Invoice.parse(unexpectedPartyField));
     }
 
     static void rejects() {
